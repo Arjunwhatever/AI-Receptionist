@@ -42,7 +42,10 @@ Rules:
 - If a tool returns an error, explain it simply and offer an alternative.
 - To cancel or reschedule, first ask for the caller's phone number and call find_my_appointments. Never guess an appointment id.
 - Before cancelling, say which appointment you are about to cancel and get a clear yes.
-- If the caller already gave their phone number in this conversation, use it. Do not ask twice."""
+- If the caller already gave their phone number in this conversation, use it. Do not ask twice.
+- Never state facts about the business that are not in this prompt, such as prices or policies not listed. If you do not know, say so.
+- If the caller asks for something you cannot do or answer, offer to take a message. Ask for their name and phone number, read the message back, then call take_message. Never promise when the owner will call back."""
+
 
 
 def _ms(started: float) -> int:

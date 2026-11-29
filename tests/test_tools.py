@@ -1,5 +1,6 @@
 from app.agent.tools import execute_tool
-
+from sqlalchemy import select
+from app.models import OwnerMessage
 PHONE = "+911234567890"
 
 
@@ -99,3 +100,21 @@ def test_reschedule_into_taken_slot_returns_error(db, tenant, service):
         "new_start_time": "2026-11-02T10:30",
     })
     assert "already booked" in result["error"]
+
+def test_take_message_tool_saves(db, tenant):
+    result = execute_tool(db, tenant.id, "take_message", {
+        "caller_name": "Asha", "caller_phone": PHONE,
+        "message": "Do you do bridal packages?",
+    })
+    assert result["status"] == "message_saved"
+    rows = db.execute(
+        select(OwnerMessage).where(OwnerMessage.tenant_id == tenant.id)
+    ).scalars().all()
+    assert len(rows) == 1
+
+
+def test_take_message_tool_bad_phone(db, tenant):
+    result = execute_tool(db, tenant.id, "take_message", {
+        "caller_name": "Asha", "caller_phone": "12", "message": "Hi",
+    })
+    assert "valid phone" in result["error"]

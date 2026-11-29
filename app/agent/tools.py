@@ -84,7 +84,22 @@ TOOLS = [
             },
         },
     },
-
+    {
+        "type": "function",
+        "function": {
+            "name": "take_message",
+            "description": "Save a message for the business owner when you cannot answer a question or handle a request. Read the message back to the caller first.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "caller_name": {"type": "string", "description": "The caller's name"},
+                    "caller_phone": {"type": "string", "description": "A number the owner can call back"},
+                    "message": {"type": "string", "description": "What the caller wants the owner to know"},
+                },
+                "required": ["caller_name", "caller_phone", "message"],
+            },
+        },
+    },
 ]
 
 
