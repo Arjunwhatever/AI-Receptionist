@@ -1,8 +1,9 @@
 import json
 import logging
+import time 
 from datetime import datetime
 from zoneinfo import ZoneInfo
-
+from app import calls
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -44,12 +45,27 @@ Rules:
 - If the caller already gave their phone number in this conversation, use it. Do not ask twice."""
 
 
-def respond(db: Session, tenant_id: int, messages: list[dict], user_text: str) -> str:
+def _ms(started: float) -> int:
+    return int((time.perf_counter() - started) * 1000)
+
+
+def _record(db, tenant_id, call_id, role, content, tool_name=None, latency_ms=None):
+    if call_id is not None:
+        calls.add_turn(db, tenant_id, call_id, role, content,
+                       tool_name=tool_name, latency_ms=latency_ms)
+
+
+def respond(db: Session, tenant_id: int, messages: list[dict],
+            user_text: str, call_id: int | None = None) -> str:
     """Add the caller's message, run the tool loop, and return the reply text.
 
     `messages` is the running conversation and is updated in place.
+    If `call_id` is given, every step is also saved to the database.
     """
+    started = time.perf_counter()
     messages.append({"role": "user", "content": user_text})
+    _record(db, tenant_id, call_id, "user", user_text)
+    db.commit()
 
     for _ in range(MAX_TOOL_ROUNDS):
         reply = chat(messages, TOOLS)
@@ -57,12 +73,19 @@ def respond(db: Session, tenant_id: int, messages: list[dict], user_text: str) -
 
         tool_calls = reply.get("tool_calls")
         if not tool_calls:
-            return reply["content"]
+            text = reply["content"]
+            _record(db, tenant_id, call_id, "assistant", text, latency_ms=_ms(started))
+            db.commit()
+            return text
 
         for call in tool_calls:
             name = call["function"]["name"]
             args = call["function"]["arguments"]
+            tool_started = time.perf_counter()
             result = execute_tool(db, tenant_id, name, args)
+            _record(db, tenant_id, call_id, "tool",
+                    json.dumps({"args": args, "result": result}),
+                    tool_name=name, latency_ms=_ms(tool_started))
             db.commit()
             logger.info("tool %s %s -> %s", name, args, result)
             messages.append({
@@ -71,4 +94,7 @@ def respond(db: Session, tenant_id: int, messages: list[dict], user_text: str) -
                 "content": json.dumps(result),
             })
 
-    return "Sorry, I'm having trouble with that. Could you say that again?"
+    text = "Sorry, I'm having trouble with that. Could you say that again?"
+    _record(db, tenant_id, call_id, "assistant", text, latency_ms=_ms(started))
+    db.commit()
+    return text
