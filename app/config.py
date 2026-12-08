@@ -5,5 +5,7 @@ class Settings(BaseSettings):
     database_url: str
     ollama_url: str = "http://localhost:11434"
     llm_model: str = "qwen3.5:9b"
+    embedding_model: str = "nomic-embed-text"
+    embedding_dim: int = 768
 
 settings = Settings()
