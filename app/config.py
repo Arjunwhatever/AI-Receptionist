@@ -7,5 +7,5 @@ class Settings(BaseSettings):
     llm_model: str = "qwen3.5:9b"
     embedding_model: str = "nomic-embed-text"
     embedding_dim: int = 768
-
+    search_min_score: float = 0.63
 settings = Settings()

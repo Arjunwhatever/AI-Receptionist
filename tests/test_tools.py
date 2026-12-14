@@ -1,6 +1,10 @@
 from app.agent.tools import execute_tool
 from sqlalchemy import select
 from app.models import OwnerMessage
+from app import documents
+from app.config import settings
+from app.embeddings import EmbeddingError
+
 PHONE = "+911234567890"
 
 
@@ -118,3 +122,45 @@ def test_take_message_tool_bad_phone(db, tenant):
         "caller_name": "Asha", "caller_phone": "12", "message": "Hi",
     })
     assert "valid phone" in result["error"]
+
+INFO = (
+    "Haircut costs 500 rupees. Beard trim costs 250 rupees.\n\n"
+    "We are open Monday to Saturday from 9 AM to 5 PM.\n\n"
+    "Free parking is behind the building."
+)
+
+
+def test_search_documents_returns_matching_passages(db, tenant):
+    documents.add_document(db, tenant.id, "info.txt", INFO, max_chars=80)
+    result = execute_tool(db, tenant.id, "search_documents",
+                          {"question": "what time are you open?"})
+    assert "Monday to Saturday" in result["passages"][0]
+
+
+def test_search_documents_nothing_relevant(db, tenant, monkeypatch):
+    monkeypatch.setattr(settings, "search_min_score", 0.1)
+    documents.add_document(db, tenant.id, "info.txt", INFO, max_chars=80)
+    result = execute_tool(db, tenant.id, "search_documents",
+                          {"question": "zebra giraffe"})
+    assert result["passages"] == []
+    assert "No relevant" in result["note"]
+
+
+def test_search_documents_is_scoped_to_the_tenant(db, tenant, other_tenant):
+    documents.add_document(db, tenant.id, "info.txt", INFO, max_chars=80)
+    result = execute_tool(db, other_tenant.id, "search_documents",
+                          {"question": "what time are you open?"})
+    assert result["passages"] == []
+
+
+def test_search_documents_empty_question_returns_error(db, tenant):
+    result = execute_tool(db, tenant.id, "search_documents", {"question": "  "})
+    assert "error" in result
+
+
+def test_search_failure_becomes_a_tool_error(db, tenant, monkeypatch):
+    def broken(texts, kind="document"):
+        raise EmbeddingError("server down")
+    monkeypatch.setattr(documents, "embed", broken)
+    result = execute_tool(db, tenant.id, "search_documents", {"question": "parking"})
+    assert "unavailable" in result["error"]
