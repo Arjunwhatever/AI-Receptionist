@@ -5,6 +5,14 @@ from sqlalchemy.orm import Session
 
 from app import booking, messages
 from app.models import Tenant, Service
+
+import httpx
+
+from app import booking, documents, messages
+from app.config import settings
+from app.embeddings import EmbeddingError
+
+
 TOOLS = [
     {
         "type": "function",
@@ -100,6 +108,22 @@ TOOLS = [
             },
         },
     },
+
+    {
+        "type": "function",
+        "function": {
+            "name": "search_documents",
+            "description": "Look up information about the business (prices, policies, services, location, parking, what is included) in its documents. Call this before saying you do not know something about the business.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "question": {"type": "string", "description": "The caller's question, in plain words"},
+                },
+                "required": ["question"],
+            },
+        },
+    },
+
 ]
 
 
@@ -202,6 +226,22 @@ def _take_message(db: Session, tenant_id: int, args: dict) -> dict:
     )
     return {"status": "message_saved"}
 
+
+def _search_documents(db: Session, tenant_id: int, args: dict) -> dict:
+    question = str(args["question"]).strip()
+    if not question:
+        raise ValueError("question must not be empty")
+
+    hits = documents.search(
+        db, tenant_id, question, limit=3, min_score=settings.search_min_score
+    )
+    if not hits:
+        return {
+            "passages": [],
+            "note": "No relevant information found in the business documents.",
+        }
+    return {"passages": [hit.content for hit in hits]}
+
 def execute_tool(db: Session, tenant_id: int, name: str, args) -> dict:
     """Run one tool call. Always returns a dict; problems become {"error": ...}."""
     if not isinstance(args, dict):
@@ -219,12 +259,16 @@ def execute_tool(db: Session, tenant_id: int, name: str, args) -> dict:
             return _reschedule_appointment(db, tenant_id, args)
         if name == "take_message":
             return _take_message(db, tenant_id, args)
+        if name == "search_documents":
+            return _search_documents(db, tenant_id, args)
 
         return {"error": f"Unknown tool: {name}"}
     except booking.BookingError as error:
         return {"error": str(error)}
     except (KeyError, ValueError, TypeError) as error:
         return {"error": f"Invalid arguments: {error!r}"}
+    except (EmbeddingError, httpx.HTTPError):
+        return {"error": "Document search is unavailable right now"}
 
 
 

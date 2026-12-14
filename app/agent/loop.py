@@ -43,8 +43,8 @@ Rules:
 - To cancel or reschedule, first ask for the caller's phone number and call find_my_appointments. Never guess an appointment id.
 - Before cancelling, say which appointment you are about to cancel and get a clear yes.
 - If the caller already gave their phone number in this conversation, use it. Do not ask twice.
-- Never state facts about the business that are not in this prompt, such as prices or policies not listed. If you do not know, say so.
-- If the caller asks for something you cannot do or answer, offer to take a message. Ask for their name and phone number, read the message back, then call take_message. Never promise when the owner will call back."""
+- For questions about the business that the information above does not answer (other prices, policies, location, parking, what is included), call search_documents first. Answer only from the passages it returns, in one or two short sentences. Do not read passages out word for word.
+- If search_documents finds nothing relevant, say you do not know and offer to take a message.- If the caller asks for something you cannot do or answer, offer to take a message. Ask for their name and phone number, read the message back, then call take_message. Never promise when the owner will call back."""
 
 
 
