@@ -1,5 +1,13 @@
 import re
 
+from dataclasses import dataclass
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from app.booking import InvalidDetails, NotFound
+from app.embeddings import embed
+from app.models import Document, DocumentChunk, Tenant
 
 def _split_long(paragraph: str, max_chars: int) -> list[str]:
     """Split one long paragraph into lines of at most max_chars, on word boundaries."""
@@ -56,3 +64,67 @@ def chunk_text(text: str, max_chars: int = 800) -> list[str]:
     if current:
         chunks.append(current)
     return chunks
+
+@dataclass
+class Hit:
+    content: str
+    filename: str
+    score: float
+
+
+def search(db: Session, tenant_id: int, question: str,
+           limit: int = 4, min_score: float = 0.0) -> list[Hit]:
+    query_vector = embed([question], kind="query")[0]
+    distance = DocumentChunk.embedding.cosine_distance(query_vector)
+    rows = db.execute(
+        select(DocumentChunk.content, Document.filename, distance.label("distance"))
+        .join(Document, Document.id == DocumentChunk.document_id)
+        .where(DocumentChunk.tenant_id == tenant_id)
+        .order_by(distance)
+        .limit(limit)
+    ).all()
+    hits = [Hit(row.content, row.filename, 1 - row.distance) for row in rows]
+    return [hit for hit in hits if hit.score >= min_score]
+
+
+def add_document(db: Session, tenant_id: int, filename: str, text: str,
+                 max_chars: int = 800) -> Document:
+    if db.get(Tenant, tenant_id) is None:
+        raise NotFound("Business not found")
+
+    chunks = chunk_text(text, max_chars)
+    if not chunks:
+        raise InvalidDetails("The document has no text")
+
+    # Embedding is slow and can fail, so do it before touching the database.
+    vectors = embed(chunks)
+
+    document = Document(tenant_id=tenant_id, filename=filename)
+    db.add(document)
+    db.flush()
+
+    for index, (content, vector) in enumerate(zip(chunks, vectors)):
+        db.add(DocumentChunk(
+            document_id=document.id,
+            tenant_id=tenant_id,
+            chunk_index=index,
+            content=content,
+            embedding=vector,
+        ))
+    db.flush()
+    return document
+
+
+def delete_document(db: Session, tenant_id: int, document_id: int) -> None:
+    document = db.execute(
+        select(Document).where(
+            Document.id == document_id,
+            Document.tenant_id == tenant_id,
+        )
+    ).scalar_one_or_none()
+    if document is None:
+        raise NotFound("Document not found")
+
+    db.execute(delete(DocumentChunk).where(DocumentChunk.document_id == document.id))
+    db.delete(document)
+    db.flush()
