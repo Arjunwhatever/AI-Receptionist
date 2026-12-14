@@ -8,7 +8,10 @@ from sqlalchemy import create_engine, text
 from app import booking
 from app.db import Base
 from app.models import Service, Tenant
-
+import math 
+import re 
+from app import documents
+from app.config import settings 
 
 TEST_URL = "postgresql+psycopg://receptionist:receptionist@localhost:5432/receptionist_test"
 
@@ -86,3 +89,36 @@ def engine():
 def fixed_clock(monkeypatch):
     # "Now" is 1 Nov 2026, before the dates the tests use.
     monkeypatch.setattr(booking, "_now", lambda: datetime(2026, 11, 1, tzinfo=timezone.utc))
+
+
+@pytest.fixture(scope="session")
+def engine():
+    engine = create_engine(TEST_URL)
+    with engine.begin() as conn:
+        conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+    Base.metadata.create_all(engine)
+    with engine.begin() as conn:
+        conn.execute(text(EXTENSION_SQL))
+        conn.execute(text(CONSTRAINT_SQL))
+    yield engine
+    Base.metadata.drop_all(engine)
+
+
+_VOCAB: dict[str, int] = {}
+
+
+def _fake_embed(texts, kind="document"):
+    """Each distinct word gets its own slot, so similarity means shared words."""
+    vectors = []
+    for text in texts:
+        vector = [0.0] * settings.embedding_dim
+        for word in re.findall(r"[a-z]+", text.lower()):
+            vector[_VOCAB.setdefault(word, len(_VOCAB))] += 1.0
+        norm = math.sqrt(sum(x * x for x in vector)) or 1.0
+        vectors.append([x / norm for x in vector])
+    return vectors
+
+
+@pytest.fixture(autouse=True)
+def fake_embeddings(monkeypatch):
+    monkeypatch.setattr(documents, "embed", _fake_embed)
