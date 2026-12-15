@@ -1,13 +1,18 @@
+import io
 import re
-
 from dataclasses import dataclass
 
+from pypdf import PdfReader
+from pypdf.errors import PyPdfError
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.booking import InvalidDetails, NotFound
 from app.embeddings import embed
 from app.models import Document, DocumentChunk, Tenant
+
+
+# ---------- chunking ----------
 
 def _split_long(paragraph: str, max_chars: int) -> list[str]:
     """Split one long paragraph into lines of at most max_chars, on word boundaries."""
@@ -64,6 +69,28 @@ def chunk_text(text: str, max_chars: int = 800) -> list[str]:
     if current:
         chunks.append(current)
     return chunks
+
+
+# ---------- PDF ----------
+
+def extract_pdf_text(data: bytes) -> str:
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        if reader.is_encrypted:
+            raise InvalidDetails("Password-protected PDFs are not supported")
+        pages = [(page.extract_text() or "").strip() for page in reader.pages]
+    except PyPdfError as error:
+        raise InvalidDetails("That file is not a readable PDF") from error
+
+    text = "\n\n".join(page for page in pages if page)
+    if not text:
+        raise InvalidDetails(
+            "The PDF has no readable text (scanned PDFs are not supported)"
+        )
+    return text
+
+
+# ---------- storage and search ----------
 
 @dataclass
 class Hit:
