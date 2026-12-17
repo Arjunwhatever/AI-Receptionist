@@ -9,7 +9,9 @@ from app.config import settings
 
 class Tenant(Base):
     __tablename__ = "tenants"
-
+    __table_args__ = (UniqueConstraint("api_key_hash", name="uq_tenants_api_key_hash"),)
+    # ... your existing columns ...
+    api_key_hash: Mapped[str | None] = mapped_column(String(64))
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     timezone: Mapped[str] = mapped_column(String(64), nullable=False)
