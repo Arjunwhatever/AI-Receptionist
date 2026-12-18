@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, func
 from sqlalchemy.orm import Session
 
 from app.booking import InvalidDetails, NotFound
@@ -155,3 +155,18 @@ def delete_document(db: Session, tenant_id: int, document_id: int) -> None:
     db.execute(delete(DocumentChunk).where(DocumentChunk.document_id == document.id))
     db.delete(document)
     db.flush()
+
+
+def list_documents(db: Session, tenant_id: int) -> list[dict]:
+    rows = db.execute(
+        select(Document.id, Document.filename, Document.created_at,
+               func.count(DocumentChunk.id).label("chunks"))
+        .outerjoin(DocumentChunk, DocumentChunk.document_id == Document.id)
+        .where(Document.tenant_id == tenant_id)
+        .group_by(Document.id)
+        .order_by(Document.id)
+    ).all()
+    return [
+        {"id": r.id, "filename": r.filename, "created_at": r.created_at, "chunks": r.chunks}
+        for r in rows
+    ]
